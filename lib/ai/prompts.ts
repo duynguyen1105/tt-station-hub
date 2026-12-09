@@ -1,19 +1,20 @@
-// Which model reads which photo. A/B 09/12 on approved prod photos (2 runs each),
-// scripts/ab-models.ts: the reviewed value vs the read, cost from the API's usage.
+// Which model reads which photo: two models only. A/B 09/12 on approved prod photos,
+// scripts/ab-models.ts — the reviewed value vs the read, cost from the API's usage.
 //
-// Router + shift-close readers (Montech/LungBor, mechanical): Sonnet 5.5 matched
-// 112/160 vs 89/160 for Sonnet 4.6 (a hash sample of all history + the newest
-// rows) and routed 97/100 vs 96/100, at ~20% less per photo. It turns most "can't
-// read" into a read, but also slightly more clean wrong numbers (37 vs 31).
-// Haiku 5.5 read 49/80 with 25 clean wrong numbers, so it stays off the meters.
-export const SHIFT_METER_MODEL = 'claude-sonnet-5-5'
-// Debt (per-trip) display reader: Sonnet 5 and 5.5 both 67/100, Haiku 5.5 47/100.
-// Earlier, Sonnet 5 beat 4.6 85/100 vs 72/100 — it stops reading unlit ghost
-// segments as digits (130530 → 30530, 25040 → 29040).
-export const DEBT_METER_MODEL = 'claude-sonnet-5'
-// Tank dip, biên bản, license plate. On the 40 newest dips Sonnet 4.6 read 42/80,
-// Sonnet 5.5 and Haiku 5.5 36/80 each, so the dip reader stays here.
-export const VISION_MODEL = 'claude-sonnet-4-6'
+// Sonnet 5.5 reads everything that moves money or stock without a second look:
+// - shift meters: 112/160 vs 89/160 for Sonnet 4.6; Haiku 49/80 with 25 clean wrong numbers
+// - debt display: 67/100, same as Sonnet 5; Haiku 47/100
+// - license plate (40 newest): 36/40 vs Haiku 32/40 — the plate picks the khách
+// - biên bản (15 newest, every saved number): 238/325 fields vs Haiku 216/325
+export const VISION_MODEL = 'claude-sonnet-5-5'
+// Router (which reader a shift photo needs; which half of a công nợ pair is the pump):
+// Haiku 5.5 routing + Sonnet 5.5 reading got 111/160 shift reads vs 112/160 all-Sonnet,
+// and paired 78/80 công nợ uploads vs 79/80 — at about half the cost per shift photo.
+// Its misses on tank dips don't matter: tank uploads never go through the router.
+export const ROUTER_MODEL = 'claude-haiku-5-5'
+// Tank dip: on the 40 newest dips Sonnet 5.5 and Haiku 5.5 both read 36/80, and every
+// dip waits for a người duyệt anyway — Haiku costs ~1/20 per photo.
+export const TANK_DIP_MODEL = 'claude-haiku-5-5'
 
 // Prompt instructions are in English (source code stays English), but they
 // quote the exact Vietnamese text that appears physically on the meters/labels

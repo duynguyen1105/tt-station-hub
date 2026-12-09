@@ -48,7 +48,7 @@ export async function callClaudeVision(params: {
   images: VisionImage[]
   system?: string
   maxTokens?: number
-  /** Per-reader override of VISION_MODEL (see the model constants in prompts.ts). */
+  /** Per-reader override of VISION_MODEL (router and tank dip run on Haiku, see prompts.ts). */
   model?: string
 }): Promise<string> {
   // 2048 tokens leaves room for the JSON even when the model prefixes it with a
@@ -73,11 +73,11 @@ export async function callClaudeVision(params: {
       const message = await getClient().messages.create({
         model,
         max_tokens: maxTokens,
-        // Sonnet 5 thinks by default and spends the whole budget thinking on a
-        // hard photo, returning no text; digit transcription measured no better
-        // with thinking on (85/100 both ways, 50-photo A/B 22/09). Harmless on 4.6.
-        // Sonnet 5.5 rejects 'disabled' with a 400; its "off" is 'between_tools'
-        // (no thinking before the reply), which SDK 0.104 does not type yet.
+        // Thinking stays off: on a hard photo it spent the whole budget thinking and
+        // returned no text, and digit transcription measured no better with it on
+        // (85/100 both ways, 50-photo A/B 22/09). Sonnet 5.5 rejects 'disabled' with a
+        // 400; its "off" is 'between_tools' (no thinking before the reply), which SDK
+        // 0.104 does not type yet.
         // ponytail: drop the cast once @anthropic-ai/sdk is upgraded (1.x has the type).
         thinking: (model === 'claude-sonnet-5-5'
           ? { type: 'between_tools' }

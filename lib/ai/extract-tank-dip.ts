@@ -1,7 +1,7 @@
 import { callClaudeVision, parseJsonFromText } from '@/lib/ai/claude-vision'
 import { prepareImageForAI } from '@/lib/ai/image-prep'
 import { isAiMockEnabled, mockDelay } from '@/lib/ai/mock'
-import { TANK_DIP_PROMPT } from '@/lib/ai/prompts'
+import { TANK_DIP_MODEL, TANK_DIP_PROMPT } from '@/lib/ai/prompts'
 import { type ExtractTankDipResult, tankDipSchema } from '@/lib/ai/types'
 
 /**
@@ -33,7 +33,11 @@ export async function extractTankDip(input: {
   }
 
   const image = await prepareImageForAI(input.imageBuffer)
-  const text = await callClaudeVision({ prompt: TANK_DIP_PROMPT, images: [image] })
+  const text = await callClaudeVision({
+    prompt: TANK_DIP_PROMPT,
+    images: [image],
+    model: TANK_DIP_MODEL,
+  })
   const parsed = tankDipSchema.parse(parseJsonFromText(text))
 
   return {

@@ -1,7 +1,7 @@
 import { callClaudeVision, parseJsonFromText } from '@/lib/ai/claude-vision'
 import { prepareImageForAI } from '@/lib/ai/image-prep'
 import { isAiMockEnabled, mockDelay } from '@/lib/ai/mock'
-import { DEBT_METER_MODEL, DEBT_METER_PROMPT, VEHICLE_PROMPT } from '@/lib/ai/prompts'
+import { DEBT_METER_PROMPT, VEHICLE_PROMPT } from '@/lib/ai/prompts'
 import {
   type ExtractPlateResult,
   type ExtractVisitResult,
@@ -203,11 +203,7 @@ export async function extractVisitMeter(input: {
   }
 
   const image = await prepareImageForAI(input.imageBuffer)
-  const text = await callClaudeVision({
-    prompt: DEBT_METER_PROMPT,
-    images: [image],
-    model: DEBT_METER_MODEL,
-  })
+  const text = await callClaudeVision({ prompt: DEBT_METER_PROMPT, images: [image] })
   const parsed = debtMeterSchema.parse(parseJsonFromText(text))
 
   return placeLitersDecimal({
