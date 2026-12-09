@@ -1,12 +1,19 @@
-// Vision model for the shift-close readers (router, Montech/LungBor,
-// mechanical, tank dip, biên bản). Measured on 40 stored shift photos, 2 runs
-// each: Sonnet 4.6 matched the reviewed reading 50/80, Sonnet 5 only 37/80 — it
-// drops or misplaces the Montech decimal (125564.91 → 12556491). Keep 4.6 here.
-export const VISION_MODEL = 'claude-sonnet-4-6'
-// Debt (per-trip) display reader. Measured on 50 stored pump photos, 2 runs each,
-// same prompt: Sonnet 5 reconciles 85/100 reads vs 72/100 for Sonnet 4.6 — it
-// stops reading unlit ghost segments as digits (130530 → 30530, 25040 → 29040).
+// Which model reads which photo. A/B 09/12 on approved prod photos (2 runs each),
+// scripts/ab-models.ts: the reviewed value vs the read, cost from the API's usage.
+//
+// Router + shift-close readers (Montech/LungBor, mechanical): Sonnet 5.5 matched
+// 112/160 vs 89/160 for Sonnet 4.6 (a hash sample of all history + the newest
+// rows) and routed 97/100 vs 96/100, at ~20% less per photo. It turns most "can't
+// read" into a read, but also slightly more clean wrong numbers (37 vs 31).
+// Haiku 5.5 read 49/80 with 25 clean wrong numbers, so it stays off the meters.
+export const SHIFT_METER_MODEL = 'claude-sonnet-5-5'
+// Debt (per-trip) display reader: Sonnet 5 and 5.5 both 67/100, Haiku 5.5 47/100.
+// Earlier, Sonnet 5 beat 4.6 85/100 vs 72/100 — it stops reading unlit ghost
+// segments as digits (130530 → 30530, 25040 → 29040).
 export const DEBT_METER_MODEL = 'claude-sonnet-5'
+// Tank dip, biên bản, license plate. On the 40 newest dips Sonnet 4.6 read 42/80,
+// Sonnet 5.5 and Haiku 5.5 36/80 each, so the dip reader stays here.
+export const VISION_MODEL = 'claude-sonnet-4-6'
 
 // Prompt instructions are in English (source code stays English), but they
 // quote the exact Vietnamese text that appears physically on the meters/labels

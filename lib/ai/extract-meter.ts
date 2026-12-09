@@ -1,7 +1,12 @@
-import { callClaudeVision, parseJsonFromText } from '@/lib/ai/claude-vision'
+import { type VisionImage, callClaudeVision, parseJsonFromText } from '@/lib/ai/claude-vision'
 import { prepareImageCropsForAI, prepareImageForAI } from '@/lib/ai/image-prep'
 import { isAiMockEnabled, lookupMockExtraction, mockDelay } from '@/lib/ai/mock'
-import { ELECTRONIC_PROMPT, MECHANICAL_PROMPT, ROUTER_PROMPT } from '@/lib/ai/prompts'
+import {
+  ELECTRONIC_PROMPT,
+  MECHANICAL_PROMPT,
+  ROUTER_PROMPT,
+  SHIFT_METER_MODEL,
+} from '@/lib/ai/prompts'
 import {
   type ElectronicResult,
   type ExtractMeterResult,
@@ -11,6 +16,10 @@ import {
   mechanicalSchema,
   routerSchema,
 } from '@/lib/ai/types'
+
+// Every call in the shift-close pipeline (router included) runs SHIFT_METER_MODEL.
+const askShiftModel = (prompt: string, image: VisionImage) =>
+  callClaudeVision({ prompt, images: [image], model: SHIFT_METER_MODEL })
 
 type ExtractMeterInput = {
   imageBuffer?: Buffer | Uint8Array
@@ -102,13 +111,10 @@ export async function extractMeter(input: ExtractMeterInput): Promise<ExtractMet
   const image = await prepareImageForAI(input.imageBuffer)
 
   const router =
-    input.router ??
-    routerSchema.parse(
-      parseJsonFromText(await callClaudeVision({ prompt: ROUTER_PROMPT, images: [image] }))
-    )
+    input.router ?? routerSchema.parse(parseJsonFromText(await askShiftModel(ROUTER_PROMPT, image)))
 
   if (router.image_type === 'electronic_meter') {
-    const text = await callClaudeVision({ prompt: ELECTRONIC_PROMPT, images: [image] })
+    const text = await askShiftModel(ELECTRONIC_PROMPT, image)
     const elec = electronicSchema.parse(parseJsonFromText(text))
     if (elec.meter_type !== 'mechanical') return normalizeElectronic(elec, router)
     // The reader escaped: the router misclassified a mechanical rolling-digit
@@ -116,17 +122,17 @@ export async function extractMeter(input: ExtractMeterInput): Promise<ExtractMet
     // the mechanical prompt so the number lands in the mechanical slot with the
     // wheel semantics (mid-roll rule, "?" digits). One hop only — a mechanical
     // read never bounces back.
-    const mechText = await callClaudeVision({ prompt: MECHANICAL_PROMPT, images: [image] })
+    const mechText = await askShiftModel(MECHANICAL_PROMPT, image)
     return normalizeMechanical(mechanicalSchema.parse(parseJsonFromText(mechText)), router)
   }
 
   if (router.image_type === 'mechanical_meter') {
-    const text = await callClaudeVision({ prompt: MECHANICAL_PROMPT, images: [image] })
+    const text = await askShiftModel(MECHANICAL_PROMPT, image)
     const mech = mechanicalSchema.parse(parseJsonFromText(text))
     if (mech.meter_type !== 'electronic') return normalizeMechanical(mech, router)
     // Symmetric escape: an electronic display forced through the mechanical
     // reader — re-read with the electronic prompt.
-    const elecText = await callClaudeVision({ prompt: ELECTRONIC_PROMPT, images: [image] })
+    const elecText = await askShiftModel(ELECTRONIC_PROMPT, image)
     return normalizeElectronic(electronicSchema.parse(parseJsonFromText(elecText)), router)
   }
 
@@ -137,13 +143,13 @@ export async function extractMeter(input: ExtractMeterInput): Promise<ExtractMet
   // up, offer the photo to the mechanical reader and then the electronic one,
   // accepting the first confident reading.
   if (router.image_type === 'label_only') {
-    const mech = await callClaudeVision({ prompt: MECHANICAL_PROMPT, images: [image] })
+    const mech = await askShiftModel(MECHANICAL_PROMPT, image)
       .then((text) => mechanicalSchema.parse(parseJsonFromText(text)))
       .catch(() => null)
     if (mech && mech.meter_type === 'mechanical' && mech.reading) {
       return normalizeMechanical(mech, router)
     }
-    const elec = await callClaudeVision({ prompt: ELECTRONIC_PROMPT, images: [image] })
+    const elec = await askShiftModel(ELECTRONIC_PROMPT, image)
       .then((text) => electronicSchema.parse(parseJsonFromText(text)))
       .catch(() => null)
     if (elec && elec.meter_type !== 'unclear' && elec.meter_type !== 'mechanical' && elec.reading) {
@@ -156,7 +162,7 @@ export async function extractMeter(input: ExtractMeterInput): Promise<ExtractMet
     // the strip gets the whole pixel budget.
     if (input.imageBuffer) {
       for (const crop of await prepareImageCropsForAI(input.imageBuffer)) {
-        const cropMech = await callClaudeVision({ prompt: MECHANICAL_PROMPT, images: [crop] })
+        const cropMech = await askShiftModel(MECHANICAL_PROMPT, crop)
           .then((text) => mechanicalSchema.parse(parseJsonFromText(text)))
           .catch(() => null)
         if (cropMech && cropMech.meter_type === 'mechanical' && cropMech.reading) {
@@ -183,7 +189,7 @@ export async function classifyPhoto(imageBuffer: Buffer | Uint8Array): Promise<R
   // No tight token cap: on a 3-line green display the router works the TIỀN = LÍT ×
   // ĐƠN GIÁ check out in prose before its JSON, and at 300 tokens it never reached
   // the JSON — every retry failed and a debt pump photo was parked unpaired.
-  const text = await callClaudeVision({ prompt: ROUTER_PROMPT, images: [image] })
+  const text = await askShiftModel(ROUTER_PROMPT, image)
   return routerSchema.parse(parseJsonFromText(text))
 }
 
