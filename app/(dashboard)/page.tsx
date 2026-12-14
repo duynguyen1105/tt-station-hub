@@ -5,6 +5,7 @@ import { requireUser } from '@/lib/auth/session'
 import { reachableStationIds } from '@/lib/auth/station-guard'
 import { balanceOf } from '@/lib/debts/ledger'
 import { loadLedgers } from '@/lib/debts/load-ledger'
+import { documentStatus, needsAttention } from '@/lib/documents/expiry-checker'
 import { formatVND } from '@/lib/format'
 import { prisma } from '@/lib/prisma'
 import { stationHref } from '@/lib/stations/href'
@@ -46,9 +47,11 @@ export default async function OverviewPage() {
       select: { shiftId: true },
     }),
     prisma.shift.findMany({ where: { stationId: inScope }, select: { id: true, stationId: true } }),
+    // Counted from the ngày, not the stored status: that one is only as fresh as the
+    // giấy tờ's last save, while Sắp hết hạn arrives with the calendar.
     prisma.stationDocument.findMany({
-      where: { status: { in: ['expiring_soon', 'expired'] }, stationId: inScope },
-      select: { stationId: true },
+      where: { expiryDate: { not: null }, stationId: inScope },
+      select: { stationId: true, expiryDate: true, validityTerm: true, warnDays: true },
     }),
     prisma.inventoryBalance.findMany({
       where: { stationId: inScope },
@@ -66,7 +69,9 @@ export default async function OverviewPage() {
     if (stationId) tally(stationId, pendingByStation)
   }
   const expiringByStation = new Map<string, number>()
-  for (const d of expiringDocs) tally(d.stationId, expiringByStation)
+  const now = new Date()
+  for (const d of expiringDocs)
+    if (needsAttention(documentStatus(d, now))) tally(d.stationId, expiringByStation)
 
   const lowByStation = new Map<string, number>()
   for (const b of balances) {

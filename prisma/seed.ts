@@ -204,6 +204,24 @@ async function main() {
     })
   }
 
+  // Loại giấy tờ: the five from before the quản trị viên kept the list, under their
+  // old keys. `update: {}` keeps a name the quản trị viên has since changed; the
+  // staggered createdAt keeps this order in the list.
+  const documentTypes: [string, string][] = [
+    ['business_license', 'Giấy phép kinh doanh'],
+    ['fire_safety', 'PCCC'],
+    ['environment', 'Môi trường'],
+    ['measurement', 'Đo lường'],
+    ['other', 'Khác'],
+  ]
+  for (const [index, [id, label]] of documentTypes.entries()) {
+    await prisma.documentType.upsert({
+      where: { id },
+      update: {},
+      create: { id, label, createdAt: new Date(CATALOGUE_SEEDED_AT.getTime() + index * 60_000) },
+    })
+  }
+
   // Station ĐAKNONG 1.
   const station = await prisma.station.upsert({
     where: { code: 'DAKNONG1' },

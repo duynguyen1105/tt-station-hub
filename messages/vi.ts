@@ -421,15 +421,14 @@ export const vi = {
     pairing_ambiguous: 'Không ghép được ảnh xe với ảnh trụ',
   },
 
-  docStatus: { valid: 'Còn hạn', expiring_soon: 'Sắp hết hạn', expired: 'Hết hạn' },
-
-  docType: {
-    business_license: 'Giấy phép kinh doanh',
-    fire_safety: 'PCCC',
-    environment: 'Môi trường',
-    measurement: 'Đo lường',
-    other: 'Khác',
+  docStatus: {
+    valid: 'Còn hạn',
+    expiring_soon: 'Sắp hết hạn',
+    expired: 'Hết hạn',
+    no_expiry: 'Không thời hạn',
   },
+
+  validityTerm: { '1y': '1 năm', '2y': '2 năm', '5y': '5 năm', none: 'Không thời hạn' },
 
   movementType: {
     import: 'Nhập',
@@ -1124,14 +1123,24 @@ export const vi = {
   documents: {
     title: 'Giấy tờ',
     name: 'Tên giấy tờ',
-    type: 'Loại',
-    number: 'Số',
+    type: 'Loại giấy tờ',
     expiry: 'Hết hạn',
     authority: 'Cơ quan cấp',
     empty: 'Chưa có giấy tờ nào.',
+    emptyFiltered: 'Không có giấy tờ nào khớp bộ lọc.',
     signedDate: 'Ngày ký',
     scan: 'File scan',
     view: 'Xem',
+    term: 'Thời hạn',
+    termUnset: 'Chưa chọn',
+    termAutoHint: 'Hết hạn tự tính từ ngày ký + thời hạn; vẫn sửa tay được.',
+    warnDays: 'Báo trước (ngày)',
+    warnDaysInvalid: 'Số ngày báo trước phải là số nguyên từ 0 trở lên.',
+    original: 'Bản chính',
+    originalYes: 'Có',
+    originalNo: 'Không',
+    originalUnknown: 'Chưa rõ',
+    folder: 'Tập hồ sơ',
     missingName: 'Vui lòng nhập tên giấy tờ.',
     requirementTitle: 'Yêu cầu giấy tờ',
     requirementEdit: 'Sửa yêu cầu',
@@ -1142,6 +1151,21 @@ export const vi = {
     saved: 'Đã cập nhật giấy tờ.',
     deleted: 'Đã xóa giấy tờ.',
     confirmDelete: 'Xóa giấy tờ này và bản scan đính kèm?',
+    searchPlaceholder: 'Tìm theo tên, ghi chú, tập hồ sơ…',
+    count: (shown: number, total: number) =>
+      shown === total ? `${total} giấy tờ` : `${shown} / ${total} giấy tờ`,
+    // Danh sách loại giấy tờ, kept by the quản trị viên.
+    types: 'Loại giấy tờ',
+    typesTitle: 'Danh sách loại giấy tờ',
+    typesHint: 'Loại đang có giấy tờ dùng thì chỉ đổi tên được, không xóa được.',
+    newType: 'Tên loại mới',
+    typeInUse: (n: number) => `${n} giấy tờ`,
+    typeSaved: 'Đã lưu loại giấy tờ.',
+    typeDeleted: 'Đã xóa loại giấy tờ.',
+    typeMissing: 'Vui lòng nhập tên loại.',
+    typeDuplicate: 'Đã có loại này.',
+    typeStillUsed: 'Loại này đang có giấy tờ dùng, không xóa được.',
+    unknownType: 'Loại giấy tờ không hợp lệ.',
   },
 
   debts: {

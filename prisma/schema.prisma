@@ -260,17 +260,36 @@ model ShiftPhoto {
 }
 
 // === LEGAL DOCUMENTS ===
+// The loại a giấy tờ can be filed under. The quản trị viên keeps the list; the five
+// loại from before it existed keep their old keys as id (business_license, …).
+model DocumentType {
+  id        String   @id @default(uuid())
+  label     String   @unique
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("document_types")
+}
+
 model StationDocument {
   id               String    @id @default(uuid()) @db.Uuid
   stationId        String    @map("station_id") @db.Uuid
-  docType          String    @map("doc_type") // 'business_license'|'fire_safety'|'environment'|'measurement'|'other'
+  docType          String    @map("doc_type") // DocumentType.id
   docName          String    @map("doc_name")
-  docNumber        String?   @map("doc_number")
+  docNumber        String?   @map("doc_number") // no longer asked for; kept as entered
   issuedDate       DateTime? @map("issued_date") @db.Date
   expiryDate       DateTime? @map("expiry_date") @db.Date
+  // Thời hạn: '1y'|'2y'|'5y' fills expiryDate from issuedDate; 'none' is không thời
+  // hạn (no expiryDate). Null: not stated — the giấy tờ from before the column.
+  validityTerm     String?   @map("validity_term")
+  // Mức cảnh báo: how many ngày before expiryDate the giấy tờ turns Sắp hết hạn.
+  warnDays         Int       @default(60) @map("warn_days")
+  isOriginal       Boolean?  @map("is_original") // bản chính on file; null = chưa rõ
+  fileFolder       String?   @map("file_folder") // tập hồ sơ the paper is kept in, free text
   issuingAuthority String?   @map("issuing_authority")
   fileUrl          String?   @map("file_url") // attached scan
-  status           String // 'valid'|'expiring_soon'|'expired' (computed)
+  // Snapshot of documentStatus at the last save; screens compute it live instead,
+  // since it moves with the calendar.
+  status           String // 'valid'|'expiring_soon'|'expired'|'no_expiry'
   notes            String?
   createdAt        DateTime  @default(now()) @map("created_at")
 

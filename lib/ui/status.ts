@@ -32,6 +32,7 @@ export function docStatusInfo(status: string): { label: string; tone: Tone } {
     valid: 'success',
     expiring_soon: 'warning',
     expired: 'danger',
+    no_expiry: 'info',
   }
   return { label: (vi.docStatus as LabelMap)[status] ?? status, tone: tones[status] ?? 'muted' }
 }

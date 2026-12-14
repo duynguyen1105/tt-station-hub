@@ -7,18 +7,28 @@ import { writeAudit } from '@/lib/auth/audit'
 import { getCurrentUser } from '@/lib/auth/session'
 import { canReachStation } from '@/lib/auth/station-guard'
 import { documentStatus } from '@/lib/documents/expiry-checker'
+import {
+  documentTypeExists,
+  isOriginalField,
+  validityTermField,
+  warnDaysField,
+} from '@/lib/documents/fields'
 import { ownedScan, stationScan } from '@/lib/documents/scan'
 import { prisma } from '@/lib/prisma'
 import { deletePhoto } from '@/lib/storage/photo-storage'
+import { vi } from '@/messages/vi'
 
 const date = z.union([z.null(), z.coerce.date()]).optional()
 const updateSchema = z
   .object({
     docType: z.string().min(1),
     docName: z.string().min(1),
-    docNumber: z.string().nullable(),
     issuedDate: date,
     expiryDate: date,
+    validityTerm: validityTermField.nullable(),
+    warnDays: warnDaysField,
+    isOriginal: isOriginalField.nullable(),
+    fileFolder: z.string().nullable(),
     issuingAuthority: z.string().nullable(),
     notes: z.string().nullable(),
     fileUrl: z.string().nullable(),
@@ -45,14 +55,21 @@ export async function PATCH(req: NextRequest, { params }: Context) {
     for (const key of [
       'docType',
       'docName',
-      'docNumber',
       'issuedDate',
       'expiryDate',
+      'validityTerm',
+      'warnDays',
+      'isOriginal',
+      'fileFolder',
       'issuingAuthority',
       'notes',
     ]) {
       const value = form.get(key)
-      if (typeof value === 'string') (raw as Record<string, unknown>)[key] = value.trim() || null
+      if (typeof value !== 'string') continue
+      // A blank field clears it — except Báo trước, which always holds a number
+      // (null would coerce to 0 and turn every giấy tờ Sắp hết hạn).
+      if (key === 'warnDays' && !value.trim()) continue
+      ;(raw as Record<string, unknown>)[key] = value.trim() || null
     }
     const path = form.get('scanPath')
     if (typeof path === 'string' && path) scanPath = path
@@ -62,9 +79,17 @@ export async function PATCH(req: NextRequest, { params }: Context) {
   const parsed = updateSchema.safeParse(raw)
   if (!parsed.success) return badRequest(undefined, parsed.error.flatten())
   if (!Object.keys(parsed.data).length && !scanPath) return badRequest()
-  const fields = parsed.data
+  // Không thời hạn has no hết hạn, whatever the form still held.
+  const fields =
+    parsed.data.validityTerm === 'none' ? { ...parsed.data, expiryDate: null } : parsed.data
+  if (fields.docType && !(await documentTypeExists(fields.docType)))
+    return badRequest(vi.documents.unknownType)
   const status = documentStatus(
-    fields.expiryDate === undefined ? old.expiryDate : fields.expiryDate,
+    {
+      expiryDate: fields.expiryDate === undefined ? old.expiryDate : fields.expiryDate,
+      validityTerm: fields.validityTerm === undefined ? old.validityTerm : fields.validityTerm,
+      warnDays: fields.warnDays ?? old.warnDays,
+    },
     new Date()
   )
   if (scanPath) {

@@ -24,43 +24,78 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
 import { useSaveAction } from '@/hooks/use-save-action'
+import { DEFAULT_WARN_DAYS, VALIDITY_TERMS, expiryForTerm } from '@/lib/documents/expiry-checker'
 import { putFile } from '@/lib/storage/put-file'
 import { vi } from '@/messages/vi'
 
-const docTypeOptions = Object.entries(vi.docType)
+export type DocumentTypeOption = { id: string; label: string }
+
+// Radix Select has no empty-string item, so "not stated" travels as this and is
+// posted blank.
+const UNSET = 'unset'
+
+/** The giấy tờ as the edit dialog opens it: ngày as 'YYYY-MM-DD'. */
+export type DocumentFormValue = {
+  id: string
+  docType: string
+  docName: string
+  issuedDate: string | null
+  expiryDate: string | null
+  validityTerm: string | null
+  warnDays: number
+  isOriginal: boolean | null
+  fileFolder: string | null
+  issuingAuthority: string | null
+  notes: string | null
+}
 
 export function DocumentForm({
   stationId,
+  types,
   document,
 }: {
   stationId: string
-  document?: {
-    id: string
-    docType: string
-    docName: string
-    docNumber: string | null
-    issuedDate: string | null
-    expiryDate: string | null
-    issuingAuthority: string | null
-    notes: string | null
-  }
+  types: DocumentTypeOption[]
+  document?: DocumentFormValue
 }) {
   const router = useRouter()
   const scanRef = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [docType, setDocType] = useState(document?.docType ?? 'business_license')
+  const [docType, setDocType] = useState(document?.docType ?? types[0]?.id ?? '')
   const [docName, setDocName] = useState(document?.docName ?? '')
-  const [docNumber, setDocNumber] = useState(document?.docNumber ?? '')
   const [issuedDate, setIssuedDate] = useState(document?.issuedDate ?? '')
   const [expiryDate, setExpiryDate] = useState(document?.expiryDate ?? '')
+  const [term, setTerm] = useState(document?.validityTerm ?? UNSET)
+  const [warnDays, setWarnDays] = useState(String(document?.warnDays ?? DEFAULT_WARN_DAYS))
+  const [original, setOriginal] = useState(
+    document?.isOriginal == null ? UNSET : document.isOriginal ? 'yes' : 'no'
+  )
+  const [fileFolder, setFileFolder] = useState(document?.fileFolder ?? '')
   const [issuingAuthority, setIssuingAuthority] = useState(document?.issuingAuthority ?? '')
   const [notes, setNotes] = useState(document?.notes ?? '')
+
+  // A thời hạn in years fills Hết hạn from Ngày ký (still editable after); Không
+  // thời hạn empties it. Changing either input re-fills it.
+  function changeTerm(next: string) {
+    setTerm(next)
+    if (next === 'none') setExpiryDate('')
+    else setExpiryDate((current) => expiryForTerm(issuedDate, next) ?? current)
+  }
+  function changeIssued(next: string) {
+    setIssuedDate(next)
+    setExpiryDate((current) => expiryForTerm(next, term) ?? current)
+  }
 
   async function submit() {
     if (!docName.trim()) {
       toast.error(vi.documents.missingName)
+      return
+    }
+    if (!/^\d{1,4}$/.test(warnDays.trim())) {
+      toast.error(vi.documents.warnDaysInvalid)
       return
     }
     setBusy(true)
@@ -68,11 +103,18 @@ export function DocumentForm({
     form.set('stationId', stationId)
     form.set('docType', docType)
     form.set('docName', docName)
-    if (document || docNumber) form.set('docNumber', docNumber)
-    if (document || issuedDate) form.set('issuedDate', issuedDate)
-    if (document || expiryDate) form.set('expiryDate', expiryDate)
-    if (document || issuingAuthority) form.set('issuingAuthority', issuingAuthority)
-    if (document || notes) form.set('notes', notes)
+    form.set('warnDays', warnDays.trim())
+    // Blank on an edit clears the field; on a new giấy tờ it is simply not sent.
+    const optional = {
+      issuedDate,
+      expiryDate: term === 'none' ? '' : expiryDate,
+      validityTerm: term === UNSET ? '' : term,
+      isOriginal: original === UNSET ? '' : original,
+      fileFolder,
+      issuingAuthority,
+      notes,
+    }
+    for (const [key, value] of Object.entries(optional)) if (document || value) form.set(key, value)
 
     let res: Response
     try {
@@ -108,9 +150,12 @@ export function DocumentForm({
       setOpen(false)
       if (!document) {
         setDocName('')
-        setDocNumber('')
         setIssuedDate('')
         setExpiryDate('')
+        setTerm(UNSET)
+        setWarnDays(String(DEFAULT_WARN_DAYS))
+        setOriginal(UNSET)
+        setFileFolder('')
         setIssuingAuthority('')
         setNotes('')
       }
@@ -129,26 +174,11 @@ export function DocumentForm({
           {document ? vi.common.edit : vi.common.add}
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{vi.documents.title}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4 py-2">
-          <Field>
-            <FieldLabel>{vi.documents.type}</FieldLabel>
-            <Select value={docType} onValueChange={setDocType}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {docTypeOptions.map(([value, label]) => (
-                  <SelectItem key={value} value={value}>
-                    {label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
           <Field>
             <FieldLabel htmlFor={`docName-${document?.id ?? 'new'}`}>
               {vi.documents.name}
@@ -159,16 +189,39 @@ export function DocumentForm({
               onChange={(e) => setDocName(e.target.value)}
             />
           </Field>
-          <Field>
-            <FieldLabel htmlFor={`docNumber-${document?.id ?? 'new'}`}>
-              {vi.documents.number}
-            </FieldLabel>
-            <Input
-              id={`docNumber-${document?.id ?? 'new'}`}
-              value={docNumber}
-              onChange={(e) => setDocNumber(e.target.value)}
-            />
-          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field>
+              <FieldLabel>{vi.documents.type}</FieldLabel>
+              <Select value={docType} onValueChange={setDocType}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {types.map((type) => (
+                    <SelectItem key={type.id} value={type.id}>
+                      {type.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field>
+              <FieldLabel>{vi.documents.term}</FieldLabel>
+              <Select value={term} onValueChange={changeTerm}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={UNSET}>{vi.documents.termUnset}</SelectItem>
+                  {VALIDITY_TERMS.map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {vi.validityTerm[value]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <Field>
               <FieldLabel htmlFor={`issuedDate-${document?.id ?? 'new'}`}>
@@ -178,7 +231,7 @@ export function DocumentForm({
                 id={`issuedDate-${document?.id ?? 'new'}`}
                 type="date"
                 value={issuedDate}
-                onChange={(e) => setIssuedDate(e.target.value)}
+                onChange={(e) => changeIssued(e.target.value)}
               />
             </Field>
             <Field>
@@ -189,10 +242,53 @@ export function DocumentForm({
                 id={`expiryDate-${document?.id ?? 'new'}`}
                 type="date"
                 value={expiryDate}
+                disabled={term === 'none'}
                 onChange={(e) => setExpiryDate(e.target.value)}
               />
             </Field>
           </div>
+          {term !== UNSET && term !== 'none' && (
+            <p className="text-muted-foreground -mt-2 text-xs">{vi.documents.termAutoHint}</p>
+          )}
+          <div className="grid grid-cols-2 gap-3">
+            <Field>
+              <FieldLabel htmlFor={`warnDays-${document?.id ?? 'new'}`}>
+                {vi.documents.warnDays}
+              </FieldLabel>
+              <Input
+                id={`warnDays-${document?.id ?? 'new'}`}
+                type="number"
+                min={0}
+                inputMode="numeric"
+                value={warnDays}
+                disabled={term === 'none'}
+                onChange={(e) => setWarnDays(e.target.value)}
+              />
+            </Field>
+            <Field>
+              <FieldLabel>{vi.documents.original}</FieldLabel>
+              <Select value={original} onValueChange={setOriginal}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={UNSET}>{vi.documents.originalUnknown}</SelectItem>
+                  <SelectItem value="yes">{vi.documents.originalYes}</SelectItem>
+                  <SelectItem value="no">{vi.documents.originalNo}</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
+          <Field>
+            <FieldLabel htmlFor={`folder-${document?.id ?? 'new'}`}>
+              {vi.documents.folder}
+            </FieldLabel>
+            <Input
+              id={`folder-${document?.id ?? 'new'}`}
+              value={fileFolder}
+              onChange={(e) => setFileFolder(e.target.value)}
+            />
+          </Field>
           <Field>
             <FieldLabel htmlFor={`authority-${document?.id ?? 'new'}`}>
               {vi.documents.authority}
@@ -205,8 +301,9 @@ export function DocumentForm({
           </Field>
           <Field>
             <FieldLabel htmlFor={`notes-${document?.id ?? 'new'}`}>{vi.documents.notes}</FieldLabel>
-            <Input
+            <Textarea
               id={`notes-${document?.id ?? 'new'}`}
+              rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
             />

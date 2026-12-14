@@ -1,6 +1,6 @@
 import { countedTxs } from '@/lib/debts/ledger'
 import { loadLedgers, todayKey } from '@/lib/debts/load-ledger'
-import { daysUntil, documentStatus } from '@/lib/documents/expiry-checker'
+import { daysUntil, documentStatus, needsAttention } from '@/lib/documents/expiry-checker'
 import type { FuelArea } from '@/lib/generated/prisma/client'
 import { bookSummary } from '@/lib/inventory/book-stock'
 import { PENDING_DIP } from '@/lib/inventory/dip-review'
@@ -142,7 +142,7 @@ export async function loadStationOverview(station: {
     prisma.tankDipRecord.count({ where: { stationId, reviewStatus: PENDING_DIP } }),
     prisma.stationDocument.findMany({
       where: { stationId },
-      select: { docName: true, expiryDate: true },
+      select: { docName: true, expiryDate: true, validityTerm: true, warnDays: true },
     }),
     prisma.tank.findMany({ where: { stationId }, select: { fuelType: true, capacityK: true } }),
     prisma.inventoryOpeningBalance.findMany({ where: { stationId } }),
@@ -275,7 +275,7 @@ export async function loadStationOverview(station: {
   const now = new Date()
   const attentionDocs = documents
     .flatMap((d) =>
-      d.expiryDate && documentStatus(d.expiryDate, now) !== 'valid'
+      d.expiryDate && needsAttention(documentStatus(d, now))
         ? [{ name: d.docName, expiry: d.expiryDate, daysLeft: daysUntil(d.expiryDate, now) }]
         : []
     )

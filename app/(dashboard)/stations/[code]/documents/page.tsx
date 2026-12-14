@@ -1,13 +1,14 @@
-import { DocumentDelete, DocumentForm } from '@/components/documents/document-form'
+import { DocumentForm } from '@/components/documents/document-form'
+import { DocumentTypesDialog } from '@/components/documents/document-types-dialog'
 import { DocumentsNote } from '@/components/documents/documents-note'
-import { ExpiryBadge } from '@/components/documents/expiry-badge'
+import { type DocumentRow, DocumentsTable } from '@/components/documents/documents-table'
 import { loadStationBySlug, requireStationAccess } from '@/lib/auth/station-guard'
+import { documentStatus } from '@/lib/documents/expiry-checker'
 import { formatDate } from '@/lib/format'
 import { prisma } from '@/lib/prisma'
 import { REVIEW_URL_TTL_SECONDS, signedUrlsForPaths } from '@/lib/storage/photo-storage'
-import { vi } from '@/messages/vi'
 
-const docTypeLabel = (type: string) => (vi.docType as Record<string, string>)[type] ?? type
+const isoDay = (d: Date | null) => d?.toISOString().slice(0, 10) ?? null
 
 export default async function StationDocumentsPage({
   params,
@@ -17,12 +18,16 @@ export default async function StationDocumentsPage({
   const { code } = await params
   const { id } = await loadStationBySlug(code)
   const user = await requireStationAccess(id)
-  const [station, documents] = await Promise.all([
+  const [station, documents, types, usage] = await Promise.all([
     prisma.station.findUnique({ where: { id }, select: { documentsNote: true } }),
     prisma.stationDocument.findMany({
       where: { stationId: id },
       orderBy: { expiryDate: 'asc' },
     }),
+    prisma.documentType.findMany({ orderBy: { createdAt: 'asc' } }),
+    user.role === 'admin'
+      ? prisma.stationDocument.groupBy({ by: ['docType'], _count: { _all: true } })
+      : [],
   ])
 
   // fileUrl holds a storage path; one bulk call signs every scan link.
@@ -31,11 +36,43 @@ export default async function StationDocumentsPage({
     REVIEW_URL_TTL_SECONDS
   )
 
+  const typeOptions = types.map((t) => ({ id: t.id, label: t.label }))
+  const labelOf = new Map(types.map((t) => [t.id, t.label]))
+  const now = new Date()
+  const rows: DocumentRow[] = documents.map((d) => ({
+    form: {
+      id: d.id,
+      docType: d.docType,
+      docName: d.docName,
+      issuedDate: isoDay(d.issuedDate),
+      expiryDate: isoDay(d.expiryDate),
+      validityTerm: d.validityTerm,
+      warnDays: d.warnDays,
+      isOriginal: d.isOriginal,
+      fileFolder: d.fileFolder,
+      issuingAuthority: d.issuingAuthority,
+      notes: d.notes,
+    },
+    typeLabel: labelOf.get(d.docType) ?? d.docType,
+    issuedLabel: formatDate(d.issuedDate),
+    expiryLabel: formatDate(d.expiryDate),
+    scanUrl: (d.fileUrl && scanUrlByPath.get(d.fileUrl)) || null,
+    // Live, not the stored snapshot: Sắp hết hạn arrives with the calendar.
+    status: documentStatus(d, now),
+  }))
+  // Company-wide: a loại in use at any trạm can't be dropped.
+  const usedBy = new Map(usage.map((u) => [u.docType, u._count._all]))
+
   return (
     <div className="space-y-3">
       {user.role !== 'viewer' && (
-        <div className="flex justify-end">
-          <DocumentForm stationId={id} />
+        <div className="flex justify-end gap-2">
+          {user.role === 'admin' && (
+            <DocumentTypesDialog
+              types={types.map((t) => ({ id: t.id, label: t.label, used: usedBy.get(t.id) ?? 0 }))}
+            />
+          )}
+          <DocumentForm stationId={id} types={typeOptions} />
         </div>
       )}
 
@@ -46,77 +83,7 @@ export default async function StationDocumentsPage({
         canEdit={user.role === 'admin'}
       />
 
-      {documents.length === 0 ? (
-        <p className="text-muted-foreground text-sm">{vi.documents.empty}</p>
-      ) : (
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-muted-foreground border-b text-left">
-              <th className="p-2">{vi.documents.name}</th>
-              <th className="p-2">{vi.documents.type}</th>
-              <th className="p-2">{vi.documents.number}</th>
-              <th className="p-2">{vi.documents.signedDate}</th>
-              <th className="p-2">{vi.documents.expiry}</th>
-              <th className="p-2">{vi.documents.scan}</th>
-              <th className="p-2">{vi.shifts.status}</th>
-              {user.role !== 'viewer' && <th className="p-2">{vi.common.actions}</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {documents.map((doc) => {
-              const scanUrl = doc.fileUrl ? scanUrlByPath.get(doc.fileUrl) : undefined
-              return (
-                <tr key={doc.id} className="border-b">
-                  <td className="p-2">{doc.docName}</td>
-                  <td className="p-2">{docTypeLabel(doc.docType)}</td>
-                  <td className="p-2 font-mono">{doc.docNumber ?? '—'}</td>
-                  <td className="p-2">{doc.issuedDate ? formatDate(doc.issuedDate) : '—'}</td>
-                  <td className="p-2">{doc.expiryDate ? formatDate(doc.expiryDate) : '—'}</td>
-                  <td className="p-2">
-                    {scanUrl ? (
-                      <a
-                        href={scanUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-primary underline underline-offset-2"
-                      >
-                        {vi.documents.view}
-                      </a>
-                    ) : (
-                      '—'
-                    )}
-                  </td>
-                  <td className="p-2">
-                    <ExpiryBadge status={doc.status} />
-                  </td>
-                  {user.role !== 'viewer' && (
-                    <td className="p-2">
-                      <div className="flex">
-                        {user.role === 'admin' && (
-                          <DocumentForm
-                            stationId={id}
-                            document={{
-                              id: doc.id,
-                              docType: doc.docType,
-                              docName: doc.docName,
-                              docNumber: doc.docNumber,
-                              issuedDate: doc.issuedDate?.toISOString().slice(0, 10) ?? null,
-                              expiryDate: doc.expiryDate?.toISOString().slice(0, 10) ?? null,
-                              issuingAuthority: doc.issuingAuthority,
-                              notes: doc.notes,
-                            }}
-                          />
-                        )}
-                        <DocumentDelete id={doc.id} />
-                      </div>
-                    </td>
-                  )}
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      )}
+      <DocumentsTable stationId={id} documents={rows} types={typeOptions} role={user.role} />
     </div>
   )
 }

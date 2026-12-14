@@ -6,9 +6,16 @@ import { badRequest, created, forbidden, ok, unauthorized } from '@/lib/api/resp
 import { writeAudit } from '@/lib/auth/audit'
 import { getCurrentUser } from '@/lib/auth/session'
 import { canReachStation, reachableStationIds } from '@/lib/auth/station-guard'
-import { documentStatus } from '@/lib/documents/expiry-checker'
+import { DEFAULT_WARN_DAYS, documentStatus } from '@/lib/documents/expiry-checker'
+import {
+  documentTypeExists,
+  isOriginalField,
+  validityTermField,
+  warnDaysField,
+} from '@/lib/documents/fields'
 import { stationScan } from '@/lib/documents/scan'
 import { prisma } from '@/lib/prisma'
+import { vi } from '@/messages/vi'
 
 export async function GET(req: NextRequest) {
   const user = await getCurrentUser()
@@ -28,9 +35,12 @@ const createDocumentSchema = z.object({
   stationId: z.string().uuid(),
   docType: z.string().min(1),
   docName: z.string().min(1),
-  docNumber: z.string().optional(),
   issuedDate: z.coerce.date().optional(),
   expiryDate: z.coerce.date().optional(),
+  validityTerm: validityTermField.optional(),
+  warnDays: warnDaysField.optional(),
+  isOriginal: isOriginalField.optional(),
+  fileFolder: z.string().optional(),
   issuingAuthority: z.string().optional(),
   fileUrl: z.string().optional(),
   notes: z.string().optional(),
@@ -58,9 +68,12 @@ export async function POST(req: NextRequest) {
       'stationId',
       'docType',
       'docName',
-      'docNumber',
       'issuedDate',
       'expiryDate',
+      'validityTerm',
+      'warnDays',
+      'isOriginal',
+      'fileFolder',
       'issuingAuthority',
       'notes',
     ]) {
@@ -76,6 +89,7 @@ export async function POST(req: NextRequest) {
   const parsed = createDocumentSchema.safeParse(raw)
   if (!parsed.success) return badRequest(undefined, parsed.error.flatten())
   if (!(await canReachStation(user, parsed.data.stationId))) return forbidden()
+  if (!(await documentTypeExists(parsed.data.docType))) return badRequest(vi.documents.unknownType)
 
   if (scanPath) {
     const station = await prisma.station.findUnique({
@@ -86,9 +100,19 @@ export async function POST(req: NextRequest) {
       return badRequest()
   }
 
-  const status = documentStatus(parsed.data.expiryDate ?? null, new Date())
+  // Không thời hạn has no hết hạn, whatever the form still held.
+  const data =
+    parsed.data.validityTerm === 'none' ? { ...parsed.data, expiryDate: undefined } : parsed.data
+  const status = documentStatus(
+    {
+      expiryDate: data.expiryDate ?? null,
+      validityTerm: data.validityTerm ?? null,
+      warnDays: data.warnDays ?? DEFAULT_WARN_DAYS,
+    },
+    new Date()
+  )
   const document = await prisma.stationDocument.create({
-    data: { ...parsed.data, status, ...(scanPath ? { fileUrl: scanPath } : {}) },
+    data: { ...data, status, ...(scanPath ? { fileUrl: scanPath } : {}) },
   })
 
   await writeAudit({

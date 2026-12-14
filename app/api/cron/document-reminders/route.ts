@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
 
   const reminders: { id: string; docName: string; daysLeft: number }[] = []
   for (const doc of documents) {
-    const status = documentStatus(doc.expiryDate, now)
+    const status = documentStatus(doc, now)
     if (status !== doc.status) {
       await prisma.stationDocument.update({ where: { id: doc.id }, data: { status } })
     }
